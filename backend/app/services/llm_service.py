@@ -111,7 +111,7 @@ class LLMService:
     def __init__(self):
         self.settings = get_settings()
         self.api_key = os.environ.get("GEMINI_API_KEY") or self.settings.gemini_api_key
-        self.model_name = "gemini-2.0-flash"
+        self.model_name = "gemini-3.6-flash"
         self._client = None
 
     @property
@@ -120,7 +120,7 @@ class LLMService:
         current_key = os.environ.get("GEMINI_API_KEY") or self.api_key
         return bool(current_key and current_key.strip() and current_key != "your-gemini-api-key-here")
 
-    def update_credentials(self, api_key: str, model_name: str = "gemini-2.0-flash") -> bool:
+    def update_credentials(self, api_key: str, model_name: str = "gemini-3.6-flash") -> bool:
         """Update API key dynamically in memory and persist to .env."""
         api_key = api_key.strip()
         if not api_key:
@@ -150,26 +150,27 @@ class LLMService:
         return client is not None
 
     def _get_client(self):
-        """Lazy-init the Gemini client with fallback models."""
+        """Lazy-init the Gemini client with active and fallback models."""
         active_key = os.environ.get("GEMINI_API_KEY") or self.api_key
         if not active_key or active_key == "your-gemini-api-key-here":
             return None
 
         if self._client is None:
-            try:
-                import google.generativeai as genai
-                genai.configure(api_key=active_key)
-                self._client = genai.GenerativeModel(self.model_name)
-            except Exception as e:
-                print(f"Failed to initialize Gemini with {self.model_name}: {e}. Retrying with gemini-1.5-flash...")
+            models_to_try = [self.model_name, "gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-flash-latest"]
+            # Deduplicate preserving order
+            seen = set()
+            unique_models = [m for m in models_to_try if not (m in seen or seen.add(m))]
+
+            import google.generativeai as genai
+            genai.configure(api_key=active_key)
+            for candidate in unique_models:
                 try:
-                    import google.generativeai as genai
-                    genai.configure(api_key=active_key)
-                    self.model_name = "gemini-1.5-flash"
-                    self._client = genai.GenerativeModel(self.model_name)
-                except Exception as ex:
-                    print(f"Fallback to gemini-1.5-flash failed: {ex}")
-                    self._client = None
+                    self._client = genai.GenerativeModel(candidate)
+                    self.model_name = candidate
+                    break
+                except Exception as e:
+                    print(f"Could not load Gemini model {candidate}: {e}")
+                    continue
         return self._client
 
     async def parse_scouting_request(
