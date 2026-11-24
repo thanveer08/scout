@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Scout — Football Scouting & Intelligence Platform</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <!-- Chart.js for Player Radar and Comparison Charts -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <!-- Header -->
+  <header class="app-header">
+    <div class="header-container">
+      <div class="brand">
+        <div class="brand-logo">⚽</div>
+        <div>
+          <h1 class="brand-title">AI SCOUT</h1>
+          <p class="brand-subtitle">Football Intelligence & Scouting Platform</p>
+        </div>
+      </div>
+      <div class="header-badges">
+        <span class="status-badge" id="backendStatus"><span class="status-dot"></span> Backend: Connecting...</span>
+        <span class="status-badge" id="aiStatusBadge" style="cursor: pointer;" onclick="openAIConfigModal()"><span class="status-dot"></span> AI: Checking...</span>
+        <span class="badge badge-accent">Season 2025/26</span>
+        <button class="btn btn-outline btn-sm" id="btnAuthToggle" onclick="openAuthModal()">👤 Account</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Navigation Bar -->
+  <nav class="app-nav">
+    <div class="nav-container">
+      <button class="nav-tab active" data-tab="tab-ai-scout" onclick="switchTab('tab-ai-scout')">
+        <span class="nav-icon">🧠</span> Natural Language Scout
+      </button>
+      <button class="nav-tab" data-tab="tab-formula" onclick="switchTab('tab-formula')">
+        <span class="nav-icon">⚖️</span> Custom Formula Builder
+      </button>
+      <button class="nav-tab" data-tab="tab-undervalued" onclick="switchTab('tab-undervalued')">
+        <span class="nav-icon">💎</span> Undervalued ML Detector
+      </button>
+      <button class="nav-tab" data-tab="tab-players" onclick="switchTab('tab-players')">
+        <span class="nav-icon">📋</span> Player Database
+      </button>
+      <button class="nav-tab" data-tab="tab-shortlist" onclick="switchTab('tab-shortlist')">
+        <span class="nav-icon">⭐</span> Shortlist & Profiles
+      </button>
+    </div>
+  </nav>
+
+  <!-- Main Container -->
+  <main class="main-content">
+
+    <!-- ================= TAB 1: NATURAL LANGUAGE SCOUT ================= -->
+    <section id="tab-ai-scout" class="tab-pane active">
+      <div class="hero-banner">
+        <h2>Describe Your Ideal Target in Plain Language</h2>
+        <p>AI Scout converts natural language instructions into validated statistical weights, queries multi-league databases, ranks matches, and generates traceable scouting intelligence.</p>
+      </div>
+
+      <div class="card search-card">
+        <div class="prompt-input-wrapper">
+          <textarea id="nlQueryInput" class="prompt-textarea" rows="3" placeholder="e.g. Find an affordable young central midfielder aged 20-24 who excels at progressive passing and ball retention with strong defensive contributions under €20M."></textarea>
+          <div class="prompt-actions">
+            <button class="btn btn-primary btn-lg" id="btnNlSearch" onclick="runNaturalLanguageSearch()">
+              <span>⚡ Analyze & Scout</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="preset-queries">
+          <span class="preset-label">Quick Prompts:</span>
+          <button class="preset-chip" onclick="applyPresetPrompt(1)">Bargain Young Playmaker (&lt;€20M)</button>
+          <button class="preset-chip" onclick="applyPresetPrompt(2)">Dominant Aerial Centre-Back</button>
+          <button class="preset-chip" onclick="applyPresetPrompt(3)">Clinical Striker High xG per 90</button>
+          <button class="preset-chip" onclick="applyPresetPrompt(4)">High-Pressing Defensive Midfielder</button>
+        </div>
+      </div>
+
+      <!-- AI Interpretation Panel -->
+      <div id="aiInterpretationBox" class="card interpretation-card" style="display: none;">
+        <div class="card-header">
+          <h3>🤖 AI Translation &amp; Query Structure</h3>
+          <span class="badge" id="aiSourceBadge">Gemini API</span>
+        </div>
+        <p id="aiInterpretationText" class="interpretation-text"></p>
+        <div class="tags-container" id="aiTagsContainer"></div>
+      </div>
+
+      <!-- Results Section -->
+      <div id="nlResultsSection" style="display: none;">
+        <div class="results-toolbar">
+          <div>
+            <h3 id="nlResultsHeading">Ranked Candidates</h3>
+            <span class="text-muted" id="nlResultsSub"></span>
+          </div>
+          <div class="toolbar-actions">
+            <button class="btn btn-accent" id="btnGenerateReport" onclick="generateScoutingReport()">
+              📄 Generate Grounded AI Report
+            </button>
+          </div>
+        </div>
+
+        <!-- AI Report Modal/Card -->
+        <div id="aiReportCard" class="card report-card" style="display: none;">
+          <div class="report-header">
+            <div>
+              <h3>📋 Evidence-Grounded Scouting Report</h3>
+              <p class="text-muted">Generated strictly from database records &amp; score breakdowns (Zero hallucination policy)</p>
+            </div>
+            <button class="btn btn-outline btn-sm" onclick="document.getElementById('aiReportCard').style.display='none'">✕ Close</button>
+          </div>
+          <div id="aiReportContent" class="report-body markdown-body"></div>
+        </div>
+
+        <!-- Table of Ranked Players -->
+        <div class="table-container">
+          <table class="data-table" id="nlResultsTable">
+            <thead>
+              <tr>
+                <th>Rank</th>
+                <th>Player</th>
+                <th>Age</th>
+                <th>Club</th>
+                <th>Position</th>
+                <th>Market Value</th>
+                <th>Score</th>
+                <th>Score Breakdown</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="nlResultsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 2: CUSTOM FORMULA BUILDER ================= -->
+    <section id="tab-formula" class="tab-pane">
+      <div class="grid grid-2">
+        <!-- Controls Column -->
+        <div class="card">
+          <div class="card-header">
+            <h3>⚖️ Define Scouting Recipe</h3>
+            <button class="btn btn-outline btn-sm" onclick="resetFormulaSliders()">Reset Defaults</button>
+          </div>
+
+          <!-- Position & Filters -->
+          <div class="form-group">
+            <label class="form-label">Position Group</label>
+            <select id="formulaPositionGroup" class="form-control" onchange="onPositionGroupChange()">
+              <option value="midfielder">Midfielder</option>
+              <option value="forward">Forward</option>
+              <option value="defender">Defender</option>
+              <option value="goalkeeper">Goalkeeper</option>
+            </select>
+          </div>
+
+          <div class="grid grid-3">
+            <div class="form-group">
+              <label class="form-label">Min Age</label>
+              <input type="number" id="fMinAge" class="form-control" value="18" min="15" max="45">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Max Age</label>
+              <input type="number" id="fMaxAge" class="form-control" value="25" min="15" max="45">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Min Minutes</label>
+              <input type="number" id="fMinMinutes" class="form-control" value="600" min="0" step="100">
+            </div>
+          </div>
+
+          <div class="grid grid-2">
+            <div class="form-group">
+              <label class="form-label">Max Market Value (€)</label>
+              <input type="number" id="fMaxValue" class="form-control" value="25000000" step="1000000" placeholder="e.g. 25000000">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Normalisation Method</label>
+              <select id="fNormMethod" class="form-control">
+                <option value="min_max">Min-Max (0 to 100 Scale)</option>
+                <option value="percentile">Percentile-Rank (Outlier Robust)</option>
+              </select>
+            </div>
+          </div>
+
+          <hr class="divider">
+
+          <h4>Metric Weights (% Importance)</h4>
+          <p class="text-muted text-sm">Weights are dynamically re-normalised to 100%. Lower-is-better stats (Age, Market Value) are automatically inverted.</p>
+
+          <div id="slidersContainer" class="sliders-list"></div>
+
+          <div class="form-actions mt-4">
+            <button class="btn btn-primary btn-block btn-lg" onclick="executeCustomRanking()">
+              🚀 Run Scoring Formula
+            </button>
+            <button class="btn btn-outline btn-block mt-2" onclick="promptSaveProfile()">
+              💾 Save as Named Profile
+            </button>
+          </div>
+        </div>
+
+        <!-- Formula Results Column -->
+        <div class="card">
+          <div class="card-header">
+            <h3>📊 Formula Results</h3>
+            <span id="formulaMetaStats" class="text-muted text-sm"></span>
+          </div>
+
+          <div id="formulaResultsEmpty" class="empty-state">
+            <div class="empty-icon">📈</div>
+            <h4>No Active Formula Run</h4>
+            <p>Adjust the sliders and filters on the left, then click <strong>"Run Scoring Formula"</strong> to see deterministic, position-aware rankings.</p>
+          </div>
+
+          <div id="formulaResultsContainer" style="display: none;">
+            <div class="table-container">
+              <table class="data-table" id="formulaResultsTable">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Player</th>
+                    <th>Age</th>
+                    <th>Value</th>
+                    <th>Score</th>
+                    <th>Breakdown</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="formulaResultsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 3: UNDERVALUED ML DETECTOR ================= -->
+    <section id="tab-undervalued" class="tab-pane">
+      <div class="hero-banner">
+        <h2>💎 Machine Learning Market Inefficiency Detector</h2>
+        <p>Uses a trained <strong>RandomForestRegressor</strong> on 16+ performance metrics to estimate fair player market value. When <em>Model Estimated Value &gt; Listed Market Value</em>, the candidate is flagged as a potential value opportunity.</p>
+      </div>
+
+      <div class="card mb-4">
+        <div class="grid grid-3">
+          <div class="stat-card">
+            <span class="stat-label">Model Architecture</span>
+            <span class="stat-value" id="mlModelName">RandomForest</span>
+            <span class="stat-sub">200 Estimators • Depth 15</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">R² Score (Goodness of Fit)</span>
+            <span class="stat-value text-accent" id="mlModelR2">--</span>
+            <span class="stat-sub">Held-out test split validation</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Mean Absolute Error (MAE)</span>
+            <span class="stat-value" id="mlModelMae">--</span>
+            <span class="stat-sub">Average estimation error</span>
+          </div>
+        </div>
+
+        <div class="filter-bar mt-3">
+          <label class="form-label inline">Filter Position:</label>
+          <select id="undervaluedPosFilter" class="form-control inline" onchange="loadUndervaluedPlayers()">
+            <option value="">All Positions</option>
+            <option value="forward">Forwards</option>
+            <option value="midfielder">Midfielders</option>
+            <option value="defender">Defenders</option>
+          </select>
+
+          <label class="form-label inline ml-3">Min Minutes:</label>
+          <input type="number" id="undervaluedMinMins" class="form-control inline" value="900" style="width: 100px;">
+
+          <button class="btn btn-primary ml-auto" onclick="loadUndervaluedPlayers()">⚡ Scan for Opportunities</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>Top Statistical Value Gaps (Screening Signals)</h3>
+          <span class="text-muted text-sm" id="undervaluedMeta"></span>
+        </div>
+        <div class="table-container">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Player</th>
+                <th>Actual Market Value</th>
+                <th>Model Estimated Value</th>
+                <th>Value Gap</th>
+                <th>Gap %</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="undervaluedTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 4: PLAYER DATABASE ================= -->
+    <section id="tab-players" class="tab-pane">
+      <div class="card mb-4">
+        <div class="grid grid-4">
+          <div class="form-group">
+            <label class="form-label">Search Name</label>
+            <input type="text" id="dbSearchName" class="form-control" placeholder="Player name..." onkeyup="if(event.key==='Enter') searchPlayers()">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Position Group</label>
+            <select id="dbPositionGroup" class="form-control" onchange="searchPlayers()">
+              <option value="">All Groups</option>
+              <option value="goalkeeper">Goalkeepers</option>
+              <option value="defender">Defenders</option>
+              <option value="midfielder">Midfielders</option>
+              <option value="forward">Forwards</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Max Value (€)</label>
+            <input type="number" id="dbMaxValue" class="form-control" placeholder="Max €" step="1000000">
+          </div>
+          <div class="form-group" style="align-self: flex-end;">
+            <button class="btn btn-primary btn-block" onclick="searchPlayers()">🔍 Search</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>Player Roster</h3>
+          <span class="text-muted" id="dbPlayerCount"></span>
+        </div>
+        <div class="table-container">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Age</th>
+                <th>Club</th>
+                <th>Position</th>
+                <th>Nationality</th>
+                <th>Market Value</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="dbPlayerTableBody"></tbody>
+          </table>
+        </div>
+
+        <!-- Pagination -->
+        <div class="pagination-bar" id="dbPagination">
+          <button class="btn btn-outline btn-sm" id="btnPrevPage" onclick="changePage(-1)">← Previous</button>
+          <span id="pageIndicator" class="text-muted text-sm">Page 1</span>
+          <button class="btn btn-outline btn-sm" id="btnNextPage" onclick="changePage(1)">Next →</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 5: SHORTLIST & PROFILES ================= -->
+    <section id="tab-shortlist" class="tab-pane">
+      <div class="grid grid-2">
+        <!-- Shortlist -->
+        <div class="card">
+          <div class="card-header">
+            <h3>⭐ Scouting Shortlist</h3>
+            <span class="badge" id="shortlistCountBadge">0 Players</span>
+          </div>
+          <div id="shortlistContainer" class="shortlist-list"></div>
+        </div>
+
+        <!-- Saved Profiles -->
+        <div class="card">
+          <div class="card-header">
+            <h3>💾 Saved Scouting Profiles</h3>
+            <span class="text-muted text-sm">Custom weighting templates</span>
+          </div>
+          <div id="savedProfilesContainer" class="profiles-list"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ================= PLAYER DETAIL & RADAR MODAL ================= -->
+  <div id="playerModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <div style="display: flex; align-items: center; gap: 14px;">
+          <img id="modalPlayerPhoto" alt="Player Face" style="width: 52px; height: 52px; border-radius: 50%; object-fit: cover; border: 2px solid var(--accent); background: var(--card-bg); display: none;">
+          <div>
+            <h2 id="modalPlayerName" style="margin: 0;">Player Detail</h2>
+            <span class="text-muted" id="modalPlayerSubtitle"></span>
+          </div>
+        </div>
+        <button class="modal-close" onclick="closePlayerModal()">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="grid grid-2">
+          <!-- Left: Attributes & Valuation -->
+          <div>
+            <h4>Profile &amp; Bio</h4>
+            <div class="profile-meta-grid" id="modalBioGrid"></div>
+
+            <h4 class="mt-4">Per-90 Performance Indicators</h4>
+            <div class="stats-key-value" id="modalStatsGrid"></div>
+
+            <div class="mt-4">
+              <button class="btn btn-accent btn-sm" id="btnModalFindSimilar" onclick="runFindSimilarFromModal()">
+                👥 Find Statistically Similar Players
+              </button>
+              <button class="btn btn-outline btn-sm ml-2" id="btnModalAddToShortlist" onclick="addCurrentPlayerToShortlist()">
+                ⭐ Add to Shortlist
+              </button>
+            </div>
+          </div>
+
+          <!-- Right: Radar Chart -->
+          <div>
+            <h4>Statistical Radar Footprint</h4>
+            <div class="chart-wrapper">
+              <canvas id="playerRadarCanvas"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- Similar Players Section -->
+        <div id="modalSimilarSection" class="mt-4" style="display: none;">
+          <hr class="divider">
+          <h4>👥 Most Statistically Comparable Players (Cosine Similarity)</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Player</th>
+                  <th>Club</th>
+                  <th>Age</th>
+                  <th>Market Value</th>
+                  <th>Similarity Score</th>
+                  <th>Match %</th>
+                </tr>
+              </thead>
+              <tbody id="modalSimilarBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Auth Modal -->
+  <div id="authModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="authModalTitle">Sign In to AI Scout</h3>
+        <button class="modal-close" onclick="closeAuthModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="authErrorMsg" class="alert alert-danger" style="display: none;"></div>
+        <div class="form-group">
+          <label class="form-label">Email</label>
+          <input type="email" id="authEmail" class="form-control" value="analyst@scout.fc">
+        </div>
+        <div class="form-group" id="authUsernameGroup" style="display: none;">
+          <label class="form-label">Username</label>
+          <input type="text" id="authUsername" class="form-control" value="analyst1">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Password</label>
+          <input type="password" id="authPassword" class="form-control" value="scoutpass123">
+        </div>
+        <div class="form-actions mt-3">
+          <button class="btn btn-primary btn-block" id="btnSubmitAuth" onclick="submitAuth()">Sign In</button>
+          <button class="btn btn-link btn-block text-sm" id="btnToggleAuthMode" onclick="toggleAuthMode()">Don't have an account? Register</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI Configuration Modal -->
+  <div id="aiConfigModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="aiConfigModalTitle">🤖 Google Gemini AI Connection</h3>
+        <button class="modal-close" onclick="closeAIConfigModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="text-sm text-muted">
+          Connect your Google Gemini API key to activate live generative AI parsing and grounded narrative scouting dossiers.
+        </p>
+        <div id="aiModalStatusNotice" class="alert alert-info mt-2">Checking AI connection...</div>
+        <div class="form-group mt-3">
+          <label class="form-label">Google Gemini API Key</label>
+          <input type="password" id="geminiApiKeyInput" class="form-control" placeholder="AIzaSy...">
+          <small class="text-muted">Stored securely in server environment and .env</small>
+        </div>
+        <div class="form-group mt-2">
+          <label class="form-label">Target Model</label>
+          <select id="geminiModelInput" class="form-control">
+            <option value="gemini-2.0-flash">Gemini 2.0 Flash (Recommended)</option>
+            <option value="gemini-1.5-flash">Gemini 1.5 Flash</option>
+            <option value="gemini-1.5-pro">Gemini 1.5 Pro</option>
+          </select>
+        </div>
+        <div class="form-actions mt-3">
+          <button class="btn btn-primary btn-block" id="btnSaveAiKey" onclick="saveGeminiApiKey()">Connect Gemini AI</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

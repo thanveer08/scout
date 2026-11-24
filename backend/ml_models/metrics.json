@@ -1,0 +1,27 @@
+{
+  "mae": 4287060.3,
+  "rmse": 11119938.08,
+  "r2": 0.6648,
+  "train_size": 2400,
+  "test_size": 600,
+  "feature_importances": {
+    "age": 0.3204,
+    "progressive_passes_per_90": 0.135,
+    "tackles_per_90": 0.0942,
+    "passes_completed_pct": 0.0939,
+    "dribbles_completed": 0.0861,
+    "progressive_carries_per_90": 0.0661,
+    "minutes_played": 0.0529,
+    "interceptions_per_90": 0.0367,
+    "aerial_duels_won_pct": 0.0285,
+    "goals_per_90": 0.0226,
+    "xg_per_90": 0.0216,
+    "key_passes_per_90": 0.0185,
+    "goals": 0.0092,
+    "assists": 0.0057,
+    "assists_per_90": 0.0039,
+    "xa_per_90": 0.0028,
+    "position_group": 0.0017,
+    "league": 0.0
+  }
+}

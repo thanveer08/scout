@@ -1,0 +1,21 @@
+version: '3.8'
+
+services:
+  ai-scout-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ai_scout_platform
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=sqlite:///./ai_scout.db
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - SECRET_KEY=scout-production-secret-key-replace-in-env
+      - DEBUG=false
+    volumes:
+      - scout_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  scout_data:
