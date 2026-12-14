@@ -116,8 +116,13 @@ app.include_router(stats.router)
 app.include_router(scouting.router)
 
 # ===== Mount Frontend Static Files =====
-frontend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "frontend"))
-if os.path.exists(frontend_dir):
+_frontend_candidates = [
+    os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "frontend")),
+    os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "frontend")),
+    "/app/frontend",
+]
+frontend_dir = next((p for p in _frontend_candidates if os.path.exists(p)), None)
+if frontend_dir:
     app.mount("/dashboard", StaticFiles(directory=frontend_dir, html=True), name="frontend")
 
 
