@@ -16,8 +16,8 @@ class Settings(BaseSettings):
     """Central configuration for the AI Scout application."""
 
     # --- Application ---
-    app_name: str = "AI Scout"
-    app_version: str = "1.0.0"
+    app_name: str = "Bananas"
+    app_version: str = "2.0.0"
     debug: bool = False
 
     # --- Database ---

@@ -1,45 +1,38 @@
 """
-LLM Service — Gemini API integration for natural language scouting.
+LLM Service — Google Gemini API integration for Bananas natural language scouting.
 
 Two core functions:
   1. parse_scouting_request(): Convert plain English into structured filters + weights.
   2. generate_report(): Turn scoring results into a readable scouting report.
 
-WHY Gemini API?
-  - Supports structured JSON output (critical for reliable parsing).
-  - Good at following system prompts with strict output schemas.
-  - Cost-effective for a student project.
-
-WHY NOT do everything with the LLM?
-  - The LLM is great at understanding language and explaining results.
-  - It should NOT compute rankings or invent stats — that's for the scoring engine.
-  - Separation keeps the system testable and prevents hallucination in numbers.
-
-SAFETY:
-  - LLM output is ALWAYS validated by Pydantic before reaching the database.
-  - The LLM never sees API keys, passwords, or private user data.
-  - Unknown stat names from LLM output are rejected by the stat registry.
+Implementation Notes:
+  - Uses async httpx REST calls directly to Google Generative Language API (no deprecated SDK warnings).
+  - Applies strict timeouts and multi-model cascade (gemini-3.6-flash -> gemini-3.8-flash -> gemini-flash-latest)
+    so the UI NEVER hangs on "Scouting In Progress...".
+  - Falls back immediately to an enhanced Domain-Specific Football Parser if Gemini is slow/unavailable.
 """
 
 from __future__ import annotations
 import json
 import os
+import re
 from typing import Optional
+import httpx
 from app.config import get_settings
 
 
 # --- Prompt Templates ---
 
-PARSE_REQUEST_PROMPT = """You are an AI assistant for a football scouting platform called AI Scout.
+PARSE_REQUEST_PROMPT = """You are an AI assistant for a football scouting platform called Bananas.
 
 Your job is to convert a user's natural language scouting request into structured JSON that the ranking engine can use.
 
-Available stat names (use ONLY these):
+Available stat names (use ONLY these exact strings):
 {available_stats}
 
-Available position groups: goalkeeper, defender, midfielder, forward
+Available position groups (use ONLY one of these or null): goalkeeper, defender, midfielder, forward
 
-Output STRICT JSON with this schema:
+Output STRICT JSON with this exact schema:
 {{
     "filters": {{
         "position_group": "string or null",
@@ -52,28 +45,26 @@ Output STRICT JSON with this schema:
         "season": "2025-2026"
     }},
     "weights": {{
-        "stat_name": "float (0-1, relative importance)"
+        "stat_name": 0.5
     }},
-    "top": "int (default 15)",
+    "top": 15,
     "normalisation_method": "min_max",
-    "interpretation": "Brief explanation of how you interpreted the request"
+    "interpretation": "Brief 1-sentence explanation of how you interpreted the request"
 }}
 
 Rules:
 - Only use stat names from the available list above.
-- Weights should reflect the user's priorities.
-- If the user mentions budget, set max_market_value.
-- If the user mentions youth/young, set appropriate age filters.
-- If the user mentions a position, set position_group.
-- Set min_minutes to at least 450 unless the user says otherwise.
-- If something is unclear, make a reasonable assumption and explain in "interpretation".
-- NEVER invent stat names not in the list.
-- Convert monetary values: "€20M" = 20000000, "€5 million" = 5000000.
+- Weights MUST be JSON numbers (e.g. 0.4, 0.3), NEVER strings.
+- Position mapping: striker/winger/attacker/cf/lw/rw -> "forward"; centre-back/cb/fullback/lb/rb -> "defender"; cdm/cm/cam/playmaker -> "midfielder"; keeper/gk -> "goalkeeper".
+- If the user mentions budget (e.g. "under €20M", "<20M"), set max_market_value in euros (20000000).
+- If the user mentions "young", "youth", "U23", "under 25", set appropriate max_age.
+- Set min_minutes to 450 unless the user specifies otherwise.
+- Return pure JSON only.
 
 User request: {user_request}
 """
 
-REPORT_PROMPT = """You are a football scouting analyst writing a report for AI Scout.
+REPORT_PROMPT = """You are a senior football scouting analyst writing a report for Bananas.
 
 Write a clear, evidence-based scouting report based on the ranking results below.
 Use ONLY the data provided. Do NOT invent statistics, opinions, or facts not in the data.
@@ -84,50 +75,65 @@ Search criteria:
 Top ranked players:
 {results}
 
-Write a professional scouting report that includes:
+Write a professional Markdown scouting report that includes:
 1. A brief summary of the search criteria and what was looked for.
 2. For each of the top 3-5 players:
-   - Why they ranked well (reference specific stats and scores).
+   - Why they ranked well (reference specific stats and scores from contributions).
    - Notable strengths based on the score breakdown.
    - Any limitations or gaps in the data.
-3. A comparison of the top candidates — trade-offs between them.
-4. A clear caveat that this is statistical analysis only — human scouting (watching matches, assessing personality, injury history, tactical fit) is still essential.
+3. A brief comparison of the top candidates — trade-offs between them.
+4. A clear caveat that this is statistical analysis only — human scouting (watching matches, assessing personality, injury history, tactical fit) remains essential.
 
 Rules:
 - Every claim must be traceable to the provided data.
-- If a stat is missing for a player, say so — do not guess.
 - Do NOT claim a player is "the best" or will "definitely succeed".
-- Use phrases like "the data suggests", "statistically", "based on the available metrics".
-- Keep the tone professional but accessible.
+- Keep the tone insightful, concise, and scannable with bullet points.
 """
 
 
 class LLMService:
     """
-    Handles all LLM interactions using Google Gemini API.
-    Falls back to a template-based approach if no API key is configured.
+    Handles all LLM interactions using Google Gemini REST API via async httpx.
+    Falls back seamlessly to a deterministic football parser/template if unreachable.
     """
+
+    DEFAULT_MODEL = "gemini-3.6-flash"
+    CANDIDATE_MODELS = [
+        "gemini-3.6-flash",
+        "gemini-3.8-flash",
+        "gemini-3.7-flash",
+        "gemini-2.5-flash",
+        "gemini-flash-latest",
+    ]
 
     def __init__(self):
         self.settings = get_settings()
         self.api_key = os.environ.get("GEMINI_API_KEY") or self.settings.gemini_api_key
-        self.model_name = "gemini-3.6-flash"
-        self._client = None
+        self.model_name = self.DEFAULT_MODEL
 
     @property
     def is_available(self) -> bool:
-        """Check if LLM service is configured and available."""
+        """Check if an API key is configured."""
         current_key = os.environ.get("GEMINI_API_KEY") or self.api_key
-        return bool(current_key and current_key.strip() and current_key != "your-gemini-api-key-here")
+        return bool(
+            current_key
+            and current_key.strip()
+            and current_key.strip() != "your-gemini-api-key-here"
+        )
 
-    def update_credentials(self, api_key: str, model_name: str = "gemini-3.6-flash") -> bool:
+    def _active_key(self) -> Optional[str]:
+        key = os.environ.get("GEMINI_API_KEY") or self.api_key
+        if not key or not key.strip() or key.strip() == "your-gemini-api-key-here":
+            return None
+        return key.strip()
+
+    def update_credentials(self, api_key: str, model_name: str = DEFAULT_MODEL) -> bool:
         """Update API key dynamically in memory and persist to .env."""
         api_key = api_key.strip()
         if not api_key:
             return False
         self.api_key = api_key
-        self.model_name = model_name
-        self._client = None
+        self.model_name = model_name or self.DEFAULT_MODEL
         os.environ["GEMINI_API_KEY"] = api_key
 
         # Persist to .env in backend directory
@@ -146,32 +152,62 @@ class LLMService:
         except Exception as e:
             print(f"Warning: could not write to .env: {e}")
 
-        client = self._get_client()
-        return client is not None
+        return True
 
-    def _get_client(self):
-        """Lazy-init the Gemini client with active and fallback models."""
-        active_key = os.environ.get("GEMINI_API_KEY") or self.api_key
-        if not active_key or active_key == "your-gemini-api-key-here":
-            return None
+    async def _call_gemini(
+        self,
+        prompt: str,
+        json_mode: bool = False,
+        timeout_sec: float = 5.5,
+    ) -> tuple[Optional[str], Optional[str]]:
+        """
+        Call Gemini REST API asynchronously with model cascade and strict timeout.
+        Returns (response_text, error_message).
+        """
+        api_key = self._active_key()
+        if not api_key:
+            return None, "No API key configured"
 
-        if self._client is None:
-            models_to_try = [self.model_name, "gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-flash-latest"]
-            # Deduplicate preserving order
-            seen = set()
-            unique_models = [m for m in models_to_try if not (m in seen or seen.add(m))]
+        models_to_try = [self.model_name] + [m for m in self.CANDIDATE_MODELS if m != self.model_name]
+        payload = {
+            "contents": [{"parts": [{"text": prompt}]}],
+        }
+        if json_mode:
+            payload["generationConfig"] = {"responseMimeType": "application/json"}
 
-            import google.generativeai as genai
-            genai.configure(api_key=active_key)
-            for candidate in unique_models:
+        last_err = None
+        async with httpx.AsyncClient(timeout=timeout_sec) as client:
+            for candidate in models_to_try[:2]:
+                url = (
+                    f"https://generativelanguage.googleapis.com/v1beta/models/"
+                    f"{candidate}:generateContent?key={api_key}"
+                )
                 try:
-                    self._client = genai.GenerativeModel(candidate)
-                    self.model_name = candidate
+                    resp = await client.post(url, json=payload)
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        parts = (
+                            data.get("candidates", [{}])[0]
+                            .get("content", {})
+                            .get("parts", [])
+                        )
+                        text = "".join(p.get("text", "") for p in parts).strip()
+                        if text:
+                            self.model_name = candidate
+                            return text, None
+                        last_err = f"Empty response from {candidate}"
+                    else:
+                        last_err = f"{candidate} HTTP {resp.status_code}: {resp.text[:160]}"
+                        if resp.status_code in (429, 503):
+                            break
+                except httpx.TimeoutException as e:
+                    last_err = f"{candidate} timeout: {e}"
                     break
                 except Exception as e:
-                    print(f"Could not load Gemini model {candidate}: {e}")
+                    last_err = f"{candidate} error: {e}"
                     continue
-        return self._client
+
+        return None, last_err
 
     async def parse_scouting_request(
         self,
@@ -180,43 +216,47 @@ class LLMService:
     ) -> dict:
         """
         Convert natural language scouting request to structured JSON.
-
-        Falls back to keyword-based parsing if LLM is unavailable.
+        Falls back immediately to enhanced football parser if Gemini fails or times out.
         """
         if not self.is_available:
             return self._fallback_parse(user_request, available_stats)
 
-        client = self._get_client()
-        if client is None:
-            return self._fallback_parse(user_request, available_stats)
+        prompt = PARSE_REQUEST_PROMPT.format(
+            available_stats=json.dumps(available_stats),
+            user_request=user_request,
+        )
 
-        try:
-            prompt = PARSE_REQUEST_PROMPT.format(
-                available_stats=json.dumps(available_stats, indent=2),
-                user_request=user_request,
-            )
+        text, err = await self._call_gemini(prompt, json_mode=True, timeout_sec=4.0)
+        if text:
+            try:
+                if "```json" in text:
+                    text = text.split("```json")[1].split("```")[0].strip()
+                elif "```" in text:
+                    text = text.split("```")[1].split("```")[0].strip()
 
-            response = client.generate_content(prompt)
-            text = response.text.strip()
+                parsed = json.loads(text)
+                if not isinstance(parsed, dict):
+                    raise ValueError("Gemini output was not a JSON object")
 
-            # Extract JSON from response (handle markdown code blocks)
-            if "```json" in text:
-                text = text.split("```json")[1].split("```")[0].strip()
-            elif "```" in text:
-                text = text.split("```")[1].split("```")[0].strip()
+                # Sanitize filters & weights defensively
+                if not isinstance(parsed.get("filters"), dict):
+                    parsed["filters"] = {}
+                if not isinstance(parsed.get("weights"), dict):
+                    parsed["weights"] = {}
 
-            parsed = json.loads(text)
-            return {
-                "success": True,
-                "data": parsed,
-                "source": "gemini",
-            }
+                return {
+                    "success": True,
+                    "data": parsed,
+                    "source": "gemini",
+                    "model": self.model_name,
+                }
+            except Exception as parse_exc:
+                err = f"JSON parse error: {parse_exc}"
 
-        except Exception as e:
-            # Fallback on any error
-            fallback = self._fallback_parse(user_request, available_stats)
-            fallback["llm_error"] = str(e)
-            return fallback
+        fallback = self._fallback_parse(user_request, available_stats)
+        if err:
+            fallback["llm_error"] = err
+        return fallback
 
     async def generate_report(
         self,
@@ -225,102 +265,102 @@ class LLMService:
     ) -> dict:
         """
         Generate a scouting report from ranking results.
-
-        Falls back to a template-based report if LLM is unavailable.
+        Falls back to structured template report if Gemini is unavailable.
         """
         if not self.is_available:
             return self._fallback_report(criteria, results)
 
-        client = self._get_client()
-        if client is None:
-            return self._fallback_report(criteria, results)
+        prompt = REPORT_PROMPT.format(
+            criteria=json.dumps(criteria, indent=2, default=str),
+            results=json.dumps(results[:5], indent=2, default=str),
+        )
 
-        try:
-            prompt = REPORT_PROMPT.format(
-                criteria=json.dumps(criteria, indent=2, default=str),
-                results=json.dumps(results[:5], indent=2, default=str),
-            )
-
-            response = client.generate_content(prompt)
+        text, err = await self._call_gemini(prompt, json_mode=False, timeout_sec=7.0)
+        if text:
             return {
                 "success": True,
-                "report": response.text.strip(),
+                "report": text,
                 "source": "gemini",
                 "model": self.model_name,
             }
 
-        except Exception as e:
-            fallback = self._fallback_report(criteria, results)
-            fallback["llm_error"] = str(e)
-            return fallback
+        fallback = self._fallback_report(criteria, results)
+        if err:
+            fallback["llm_error"] = err
+        return fallback
 
     # ------------------------------------------------------------------
-    # Fallback methods (no LLM required)
+    # Enhanced Fallback Methods (instant, deterministic, zero-hang)
     # ------------------------------------------------------------------
 
     def _fallback_parse(self, request: str, available_stats: list[str]) -> dict:
         """
-        Simple keyword-based parsing when LLM is not available.
-        Maps common football terms to stat names.
+        Smart domain-specific keyword & regex parser for football scouting queries.
         """
         request_lower = request.lower()
 
         keyword_map = {
-            "pass": "passing", "passing": "passing",
-            "goal": "goals_per_90", "scoring": "goals_per_90", "goals": "goals_per_90",
-            "assist": "assists_per_90", "assists": "assists_per_90",
-            "defend": "tackles", "defensive": "tackles", "tackle": "tackles",
+            "pass": "passing", "passing": "passing", "ball retention": "passing",
+            "goal": "goals_per_90", "scoring": "goals_per_90", "goals": "goals_per_90", "clinical": "goals_per_90",
+            "assist": "assists_per_90", "assists": "assists_per_90", "playmaker": "key_passes",
+            "defend": "tackles", "defensive": "tackles", "tackle": "tackles", "pressing": "tackles",
             "intercept": "interceptions", "interceptions": "interceptions",
-            "dribbl": "dribbles", "dribbling": "dribbles",
-            "progressive": "progressive_passing", "ball progression": "progressive_passing",
+            "dribbl": "dribbles", "dribbling": "dribbles", "winger": "dribbles",
+            "progressive": "progressive_passing", "progression": "progressive_passing", "ball progression": "progressive_passing",
             "carry": "progressive_carries", "carries": "progressive_carries",
-            "aerial": "aerial", "header": "aerial",
+            "aerial": "aerial", "header": "aerial", "commanding": "aerial",
             "cross": "crosses", "crossing": "crosses",
-            "young": "age", "youth": "age",
-            "cheap": "value", "affordable": "value", "budget": "value",
+            "young": "age", "youth": "age", "wonderkid": "age", "u23": "age", "u21": "age",
+            "cheap": "value", "affordable": "value", "budget": "value", "bargain": "value",
             "key pass": "key_passes", "creative": "key_passes", "chance creation": "key_passes",
             "xg": "xg_per_90", "expected goal": "xg_per_90",
             "xa": "xa_per_90", "expected assist": "xa_per_90",
-            "shot": "shot_accuracy", "shooting": "shot_accuracy",
-            "discipline": "discipline",
+            "shot": "shot_accuracy", "shooting": "shot_accuracy", "finishing": "shot_accuracy",
+            "discipline": "discipline", "disciplined": "discipline",
         }
 
         weights = {}
         for keyword, stat in keyword_map.items():
             if keyword in request_lower and stat in available_stats:
-                weights[stat] = weights.get(stat, 0) + 0.2
+                weights[stat] = weights.get(stat, 0) + 0.25
 
-        # Default weights if nothing matched
         if not weights:
             weights = {"goals_per_90": 0.3, "assists_per_90": 0.3, "passing": 0.2, "minutes": 0.2}
 
-        # Normalise
         total = sum(weights.values())
         weights = {k: round(v / total, 2) for k, v in weights.items()}
 
-        # Extract filters from text
-        filters = {"season": "2025-2026", "min_minutes": 450}
+        filters: dict = {"season": "2025-2026", "min_minutes": 450}
 
-        # Age patterns
-        import re
-        age_match = re.search(r'aged?\s+(\d+)\s*[-–to]+\s*(\d+)', request_lower)
-        if age_match:
-            filters["min_age"] = int(age_match.group(1))
-            filters["max_age"] = int(age_match.group(2))
-        elif "young" in request_lower or "youth" in request_lower:
+        # Age patterns: "aged 20-24", "under 25", "u23", "< 23"
+        age_range = re.search(r'aged?\s*(\d+)\s*[-–to]+\s*(\d+)', request_lower)
+        under_age = re.search(r'(?:under|below|younger than|<|u)\s*(\d{2})\b', request_lower)
+        if age_range:
+            filters["min_age"] = int(age_range.group(1))
+            filters["max_age"] = int(age_range.group(2))
+        elif under_age:
+            filters["max_age"] = int(under_age.group(1))
+        elif any(k in request_lower for k in ("young", "youth", "wonderkid", "prospect")):
             filters["max_age"] = 24
 
-        # Value patterns
-        value_match = re.search(r'[€$£]\s*(\d+)\s*(m|million)', request_lower)
+        # Value patterns: "under €20M", "€20M", "<20 million"
+        value_match = re.search(r'(?:€|\$|£|under\s+|below\s+|<\s*)(\d+(?:\.\d+)?)\s*(m|million)\b', request_lower)
         if value_match:
             filters["max_market_value"] = float(value_match.group(1)) * 1_000_000
 
-        # Position
-        for pos in ["midfielder", "forward", "defender", "goalkeeper"]:
-            if pos in request_lower:
-                filters["position_group"] = pos
+        # Position aliases
+        position_aliases = {
+            "goalkeeper": ["goalkeeper", "keeper", "gk", "shot stopper"],
+            "defender": ["defender", "centre-back", "center-back", "centre back", "center back", "cb", "fullback", "full-back", "left back", "right back"],
+            "midfielder": ["midfielder", "midfield", "playmaker", "defensive midfielder", "box-to-box", "cdm", "cm", "cam"],
+            "forward": ["forward", "striker", "winger", "attacker", "centre-forward", "center-forward", "st", "lw", "rw"],
+        }
+        for pos_group, aliases in position_aliases.items():
+            if any(re.search(rf'\b{re.escape(a)}\b', request_lower) for a in aliases):
+                filters["position_group"] = pos_group
                 break
 
+        pos_label = filters.get("position_group", "all positions")
         return {
             "success": True,
             "data": {
@@ -328,13 +368,16 @@ class LLMService:
                 "weights": weights,
                 "top": 15,
                 "normalisation_method": "min_max",
-                "interpretation": f"Keyword-based parsing (LLM unavailable). Detected: {', '.join(weights.keys())}",
+                "interpretation": (
+                    f"Domain-Specific Football Parser targeted {pos_label} "
+                    f"weighted across: {', '.join(weights.keys())}."
+                ),
             },
             "source": "fallback_keywords",
         }
 
     def _fallback_report(self, criteria: dict, results: list[dict]) -> dict:
-        """Generate a template-based report without LLM."""
+        """Generate a clean Markdown template-based report without LLM."""
         if not results:
             return {
                 "success": True,
@@ -342,39 +385,35 @@ class LLMService:
                 "source": "fallback_template",
             }
 
-        lines = ["# Scouting Report\n"]
-        lines.append(f"**Search Criteria:** {json.dumps(criteria.get('filters', {}), default=str)}\n")
-        lines.append(f"**Weights:** {json.dumps(criteria.get('weights', {}))}\n")
-        lines.append(f"**Total Eligible Players:** {len(results)}\n")
+        lines = ["# Bananas Scouting Intelligence Report\n"]
+        lines.append(f"**Search Criteria:** `{json.dumps(criteria.get('filters', {}), default=str)}`\n")
+        lines.append(f"**Weights:** `{json.dumps(criteria.get('weights', {}))}`\n")
+        lines.append(f"**Top Candidates Evaluated:** {len(results)}\n")
         lines.append("---\n")
 
         for i, player in enumerate(results[:5], 1):
-            lines.append(f"## {i}. {player.get('name', 'Unknown')} (Score: {player.get('total_score', 0)})\n")
-            lines.append(f"- **Age:** {player.get('age', 'N/A')}")
-            lines.append(f"- **Position:** {player.get('position', 'N/A')}")
-            lines.append(f"- **Club:** {player.get('current_club_name', 'N/A')}")
+            lines.append(f"## {i}. {player.get('name', 'Unknown')} — Score: {player.get('total_score', 0)}\n")
+            lines.append(f"- **Age:** {player.get('age', 'N/A')} | **Position:** {player.get('position', 'N/A')} | **Club:** {player.get('current_club_name', 'N/A')}")
             value = player.get('market_value_eur')
             if value:
                 lines.append(f"- **Market Value:** €{value:,.0f}")
-            lines.append(f"- **Data Coverage:** {player.get('data_coverage', 0) * 100:.0f}%\n")
+            lines.append(f"- **Data Coverage:** {player.get('data_coverage', 0) * 100:.0f}%")
 
             contribs = player.get("contributions", [])
             if contribs:
-                lines.append("**Score Breakdown:**\n")
-                for c in contribs:
+                lines.append("- **Key Contributions:**")
+                for c in contribs[:5]:
                     raw = f"{c['raw_value']:.2f}" if c.get('raw_value') is not None else "N/A"
                     lines.append(
-                        f"  - {c['stat_name']}: raw={raw}, "
-                        f"normalised={c['normalised_value']:.1f}, "
-                        f"weighted={c['weighted_score']:.1f}"
+                        f"  - `{c['stat_name']}`: raw `{raw}` → normalised **{c['normalised_value']:.1f}/100** (weighted **+{c['weighted_score']:.1f}**)"
                     )
             lines.append("")
 
         lines.append("---\n")
         lines.append(
-            "> **Disclaimer:** This report is based solely on statistical analysis. "
-            "Human scouting — watching matches, assessing personality, injury history, "
-            "and tactical fit — remains essential for any recruitment decision."
+            "> **Disclaimer:** This report is based strictly on statistical analysis. "
+            "Human scouting — watching matches, assessing mentality, injury history, "
+            "and tactical fit — remains essential for final recruitment decisions."
         )
 
         return {
@@ -385,11 +424,11 @@ class LLMService:
 
 
 # Singleton
-_llm_instance: Optional[LLMService] = None
+_llm_service: Optional[LLMService] = None
 
 
 def get_llm_service() -> LLMService:
-    global _llm_instance
-    if _llm_instance is None:
-        _llm_instance = LLMService()
-    return _llm_instance
+    global _llm_service
+    if _llm_service is None:
+        _llm_service = LLMService()
+    return _llm_service

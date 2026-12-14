@@ -1,4 +1,4 @@
-# Multi-stage Dockerfile for AI Scout Platform
+# Multi-stage Dockerfile for Bananas Football Intelligence Platform
 FROM python:3.11-slim as base
 
 # Set environment variables
@@ -26,11 +26,10 @@ COPY backend/tests ./tests
 # Copy frontend static assets for unified single-container deployment
 COPY frontend /app/frontend
 
-# Run ETL on build or startup
 EXPOSE 8000
 
 # Healthcheck
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD curl -f http://localhost:8000/health || exit 1
+  CMD curl -f http://localhost:${PORT:-8000}/health || exit 1
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

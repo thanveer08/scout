@@ -208,6 +208,7 @@ class MarketValueModel:
             results.append({
                 "player_id": player.get("player_id"),
                 "name": player.get("name"),
+                "image_url": player.get("image_url"),
                 "predicted_value_eur": round(predicted, 2),
                 "actual_value_eur": actual,
                 "value_gap_eur": round(gap, 2) if gap is not None else None,

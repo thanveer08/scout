@@ -31,7 +31,7 @@ async def lifespan(app: FastAPI):
     On startup: create tables and populate with mock data if empty.
     """
     # --- Startup ---
-    print("🏟️  AI Scout starting up...")
+    print("🍌⚽ Bananas Football Intelligence starting up...")
     init_db()
 
     # Check if database is empty, if so populate with authentic real-world players
@@ -68,20 +68,20 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"⚠️  ML model training skipped: {e}")
 
-    print("🚀 AI Scout is ready!")
+    print("🚀 Bananas is ready!")
     print(f"📖 API docs: http://localhost:8000/docs")
     yield
 
     # --- Shutdown ---
-    print("👋 AI Scout shutting down...")
+    print("👋 Bananas shutting down...")
 
 
 # ===== Create FastAPI App =====
 
 app = FastAPI(
-    title="AI Scout",
+    title="Bananas",
     description=(
-        "AI-Powered Football Scouting Intelligence Platform.\n\n"
+        "Bananas — AI-Powered Football Scouting & Intelligence Platform.\n\n"
         "Search for players using natural language, rank them with custom formulas, "
         "discover undervalued players with ML, and generate evidence-grounded reports.\n\n"
         "**Key Features:**\n"
@@ -134,9 +134,9 @@ def favicon():
 def root():
     """Welcome endpoint with API overview."""
     return {
-        "name": "AI Scout",
+        "name": "Bananas",
         "version": settings.app_version,
-        "description": "AI-Powered Football Scouting Intelligence Platform",
+        "description": "Bananas — AI-Powered Football Scouting & Intelligence Platform",
         "dashboard": "/dashboard/",
         "docs": "/docs",
         "endpoints": {

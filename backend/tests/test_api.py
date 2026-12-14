@@ -56,7 +56,7 @@ class TestRootEndpoints:
         response = client.get("/")
         assert response.status_code == 200
         data = response.json()
-        assert data["name"] == "AI Scout"
+        assert data["name"] == "Bananas"
 
     def test_health(self, client):
         response = client.get("/health")

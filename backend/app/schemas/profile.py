@@ -62,6 +62,7 @@ class ShortlistResponse(BaseModel):
     player_name: Optional[str] = None
     player_position: Optional[str] = None
     player_club: Optional[str] = None
+    image_url: Optional[str] = None
     note: Optional[str] = None
     created_at: Optional[datetime] = None
 

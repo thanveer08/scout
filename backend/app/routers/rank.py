@@ -201,6 +201,7 @@ def rank_players(request: RankRequest, db: Session = Depends(get_db)):
             position_group=sp.position_group,
             current_club_name=sp.current_club_name,
             market_value_eur=sp.market_value_eur,
+            image_url=sp.image_url,
             total_score=sp.total_score,
             rank=sp.rank,
             contributions=contribs,

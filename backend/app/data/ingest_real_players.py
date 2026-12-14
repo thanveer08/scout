@@ -1025,6 +1025,17 @@ def ingest_top_real_players(limit: int = 3000):
         season = "2025-2026"
         val_date = date(2026, 1, 1)
 
+        # Load verified internet player portrait map if available
+        import json as _json
+        _images_json = os.path.join(os.path.dirname(__file__), "player_images.json")
+        _verified_images = {}
+        if os.path.exists(_images_json):
+            try:
+                with open(_images_json, "r", encoding="utf-8") as _f:
+                    _verified_images = _json.load(_f)
+            except Exception:
+                _verified_images = {}
+
         player_objects = []
         stats_objects = []
         val_objects = []
@@ -1049,7 +1060,7 @@ def ingest_top_real_players(limit: int = 3000):
                 foot=star["foot"],
                 current_club_id=club_id,
                 current_club_name=club_name,
-                image_url=star["image_url"],
+                image_url=_verified_images.get(str(pid), star["image_url"]),
             )
             player_objects.append(p)
 
@@ -1132,7 +1143,9 @@ def ingest_top_real_players(limit: int = 3000):
             # Apply 2026 Club Transfers
             club_name = MODERN_TRANSFERS_2026.get(name, str(row.get("Club", "Free agent")))
             club_id = club_records.get(club_name)
-            image_url = str(row.get("PhotoUrl", ""))
+            import urllib.parse as _up
+            fallback_avatar = f"https://ui-avatars.com/api/?name={_up.quote(name)}&background=0f172a&color=facc15&bold=true&size=128&rounded=true"
+            image_url = _verified_images.get(str(player_id), fallback_avatar)
 
             p = Player(
                 player_id=player_id,

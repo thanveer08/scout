@@ -115,6 +115,7 @@ class SimilarityService:
                 "position_group": player.get("position_group"),
                 "current_club_name": player.get("current_club_name"),
                 "market_value_eur": player.get("market_value_eur"),
+                "image_url": player.get("image_url"),
                 "similarity_score": round(similarity, 4),
                 "similarity_percentage": round(similarity * 100, 1),
                 "feature_comparison": feature_comparison,

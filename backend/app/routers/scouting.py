@@ -44,7 +44,7 @@ class ReportRequest(BaseModel):
 class AIConfigRequest(BaseModel):
     """Request to configure or connect the Gemini AI API key."""
     api_key: str = Field(..., min_length=10, description="Google Gemini API Key")
-    model_name: Optional[str] = Field("gemini-2.0-flash", description="Target Gemini model")
+    model_name: Optional[str] = Field("gemini-3.6-flash", description="Target Gemini model")
 
 
 @router.get("/ai-status")
@@ -63,7 +63,7 @@ def get_ai_status():
 def configure_ai(request: AIConfigRequest):
     """Connect a Gemini API key dynamically and persist to environment."""
     llm = get_llm_service()
-    success = llm.update_credentials(request.api_key, request.model_name or "gemini-2.0-flash")
+    success = llm.update_credentials(request.api_key, request.model_name or "gemini-3.6-flash")
     if not success:
         raise HTTPException(status_code=400, detail="Failed to initialize Gemini with the provided API key.")
     return {
@@ -104,29 +104,49 @@ async def natural_language_search(
         )
 
     parsed = parse_result["data"]
+    raw_filters = parsed.get("filters") or {}
+    if not isinstance(raw_filters, dict):
+        raw_filters = {}
 
     # Step 2: Validate parsed weights against registry (security: allowlist)
     engine = ScoringEngine(registry)
     try:
-        weights = parsed.get("weights", {})
-        # Filter out any stat names not in registry (safety)
-        safe_weights = {
-            k: v for k, v in weights.items()
-            if registry.validate_stat_name(k) and v > 0
-        }
+        weights = parsed.get("weights") or {}
+        if not isinstance(weights, dict):
+            weights = {}
+        # Filter out any stat names not in registry (safety) and cast numeric weights safely
+        safe_weights = {}
+        for k, v in weights.items():
+            if not registry.validate_stat_name(k):
+                continue
+            try:
+                num_v = float(v)
+            except (TypeError, ValueError):
+                continue
+            if num_v > 0:
+                safe_weights[k] = num_v
+
         if not safe_weights:
             safe_weights = {"goals_per_90": 0.3, "assists_per_90": 0.3, "passing": 0.2, "minutes": 0.2}
 
+        pos_group = raw_filters.get("position_group")
+        if pos_group not in ("goalkeeper", "defender", "midfielder", "forward"):
+            pos_group = None
+
         normalised_weights, warnings = engine.validate_weights(
             safe_weights,
-            position_group=parsed.get("filters", {}).get("position_group"),
+            position_group=pos_group,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
     # Step 3: Build filters
-    filters = parsed.get("filters", {})
-    season = filters.pop("season", "2025-2026")
+    filters = dict(raw_filters)
+    if pos_group:
+        filters["position_group"] = pos_group
+    else:
+        filters.pop("position_group", None)
+    season = filters.pop("season", "2025-2026") or "2025-2026"
     filters = {k: v for k, v in filters.items() if v is not None}
 
     # Step 4: Query and rank
@@ -164,6 +184,7 @@ async def natural_language_search(
             "position_group": sp.position_group,
             "current_club_name": sp.current_club_name,
             "market_value_eur": sp.market_value_eur,
+            "image_url": sp.image_url,
             "total_score": sp.total_score,
             "rank": sp.rank,
             "data_coverage": sp.data_coverage,
@@ -184,6 +205,7 @@ async def natural_language_search(
         "query": request.query,
         "interpretation": parsed.get("interpretation", ""),
         "source": parse_result.get("source", "unknown"),
+        "model": parse_result.get("model"),
         "players": results,
         "total_eligible": len(player_dicts),
         "weights_used": normalised_weights,
@@ -352,6 +374,7 @@ def _player_to_dict(player, stats, valuation=None) -> dict:
         "position": player.position,
         "position_group": player.position_group,
         "current_club_name": player.current_club_name,
+        "image_url": player.image_url,
         "market_value_eur": valuation.market_value_eur if valuation else None,
         "league": stats.competition if stats else None,
     }

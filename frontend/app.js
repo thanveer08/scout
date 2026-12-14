@@ -1,5 +1,5 @@
 /**
- * AI Scout — Frontend Controller
+ * Bananas — Frontend Controller
  * Connects directly to the FastAPI backend API endpoints.
  */
 
@@ -15,9 +15,109 @@ let lastNlCriteria = null;
 let selectedModalPlayer = null;
 let radarChartInstance = null;
 let currentDbPage = 1;
+let mascotInterval = null;
+let introTimer = null;
+
+// --- Cartoon Kickoff Intro ---
+function startKickoffIntro() {
+  const overlay = document.getElementById('bananasIntroOverlay');
+  const caption = document.getElementById('introCaptionText');
+  if (!overlay) return;
+
+  overlay.style.display = 'flex';
+  overlay.classList.remove('unveiling');
+
+  // Re-trigger SVG CSS animations cleanly on replay
+  const svg = overlay.querySelector('.intro-pitch-svg');
+  if (svg) {
+    const clone = svg.cloneNode(true);
+    svg.parentNode.replaceChild(clone, svg);
+  }
+
+  if (caption) caption.textContent = 'Midfield through-ball to Captain Banana #10...';
+  setTimeout(() => {
+    if (caption) caption.textContent = 'He winds up... Rocket strike top bins!! ⚽💨';
+  }, 1450);
+  setTimeout(() => {
+    if (caption) caption.textContent = 'GOOOAAAL!! Welcome to Bananas Scouting Arena 🍌🏆';
+  }, 2600);
+
+  clearTimeout(introTimer);
+  introTimer = setTimeout(() => {
+    unveilBananasSite();
+  }, 3900);
+}
+
+function unveilBananasSite() {
+  const overlay = document.getElementById('bananasIntroOverlay');
+  if (!overlay) return;
+  clearTimeout(introTimer);
+  overlay.classList.add('unveiling');
+  setTimeout(() => {
+    overlay.style.display = 'none';
+  }, 750);
+}
+
+function replayKickoffIntro() {
+  startKickoffIntro();
+}
+
+// --- Player Profile Picture Helper (Guaranteed Picture for Every Player) ---
+function getAvatarFallbackUri(name) {
+  const safeName = (name || 'PL').trim();
+  const initials = safeName.split(/\s+/).slice(0, 2).map(w => w[0] ? w[0].toUpperCase() : '').join('') || 'BN';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72"><rect width="72" height="72" rx="36" fill="#0f172a"/><circle cx="36" cy="36" r="34" fill="none" stroke="#facc15" stroke-width="3"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#facc15" font-family="Inter, sans-serif" font-size="24" font-weight="800">${initials}</text></svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
+function getInternetAvatarUrl(imageUrl, name) {
+  if (imageUrl && imageUrl.startsWith('http') && !imageUrl.includes('cdn.sofifa.net')) {
+    return imageUrl;
+  }
+  const encoded = encodeURIComponent((name || 'Player').trim());
+  return `https://ui-avatars.com/api/?name=${encoded}&background=0f172a&color=facc15&bold=true&size=128&rounded=true`;
+}
+
+function renderPlayerAvatar(imageUrl, name, sizeClass = '') {
+  const src = getInternetAvatarUrl(imageUrl, name);
+  const safeAlt = (name || 'Player').replace(/"/g, '&quot;');
+  const fallback = getAvatarFallbackUri(name);
+  return `<img src="${src}" alt="${safeAlt}" loading="lazy" class="player-avatar-img ${sizeClass}" style="margin-right: 10px;" onerror="this.onerror=null; this.src='${fallback}';">`;
+}
+
+// --- Animated Football Mascots Loader ---
+const MASCOT_MESSAGES = [
+  { title: 'Captain Banana #10 is sprinting down the wing...', sub: 'Translating scouting request with Gemini AI & football heuristics' },
+  { title: 'Scout Fox is checking xG & progressive pass maps...', sub: 'Normalising metrics across 3,000 real 2026 footballers' },
+  { title: 'Radar Keeper is diving for hidden transfer bargains...', sub: 'Computing composite role weights & ML valuations' },
+];
+
+function startMascotAnimation(customTitle) {
+  const stage = document.getElementById('scoutingMascotsStage');
+  const titleEl = document.getElementById('mascotStatusTitle');
+  const subEl = document.getElementById('mascotStatusSub');
+  if (!stage) return;
+
+  stage.style.display = 'block';
+  let idx = 0;
+  if (titleEl && customTitle) titleEl.textContent = customTitle;
+  clearInterval(mascotInterval);
+  mascotInterval = setInterval(() => {
+    idx = (idx + 1) % MASCOT_MESSAGES.length;
+    if (titleEl) titleEl.textContent = MASCOT_MESSAGES[idx].title;
+    if (subEl) subEl.textContent = MASCOT_MESSAGES[idx].sub;
+  }, 1600);
+}
+
+function stopMascotAnimation() {
+  clearInterval(mascotInterval);
+  const stage = document.getElementById('scoutingMascotsStage');
+  if (stage) stage.style.display = 'none';
+}
 
 // --- Initialization ---
 document.addEventListener('DOMContentLoaded', async () => {
+  startKickoffIntro();
   await checkBackendHealth();
   await checkAIStatus();
   await loadStatRegistry();
@@ -62,7 +162,7 @@ function openAIConfigModal() {
     notice.textContent = `✅ Gemini AI is actively connected! Model: ${currentAiStatus.model}`;
   } else {
     notice.className = 'alert alert-info mt-2';
-    notice.textContent = 'ℹ️ Currently using the Domain-Specific Football Parser. Paste your Gemini API key below to enable Gemini 2.0 Live Intelligence.';
+    notice.textContent = 'ℹ️ Currently using the Domain-Specific Football Parser. Paste your Gemini API key below to enable Gemini 3.6 Live Intelligence.';
   }
   modal.style.display = 'flex';
 }
@@ -79,7 +179,7 @@ async function saveGeminiApiKey() {
   const notice = document.getElementById('aiModalStatusNotice');
 
   const apiKey = (keyInput ? keyInput.value : '').trim();
-  const model = modelSelect ? modelSelect.value : 'gemini-2.0-flash';
+  const model = modelSelect ? modelSelect.value : 'gemini-3.6-flash';
 
   if (!apiKey) {
     alert('Please enter a valid Google Gemini API key.');
@@ -183,14 +283,31 @@ async function runNaturalLanguageSearch() {
 
   const btn = document.getElementById('btnNlSearch');
   btn.disabled = true;
-  btn.innerHTML = '<span>⏳ Scouting In Progress...</span>';
+  btn.innerHTML = '<span>⚽ Mascots Scouting...</span>';
+
+  const interpBox = document.getElementById('aiInterpretationBox');
+  const interpText = document.getElementById('aiInterpretationText');
+  const sourceBadge = document.getElementById('aiSourceBadge');
+  const tagsContainer = document.getElementById('aiTagsContainer');
+  const resultsSection = document.getElementById('nlResultsSection');
+  const tbody = document.getElementById('nlResultsBody');
+
+  startMascotAnimation('🍌 Captain Banana & Scout Fox are scanning 3,000 footballers...');
+  interpBox.style.display = 'none';
+  resultsSection.style.display = 'none';
+  tagsContainer.innerHTML = '';
 
   try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 18000);
+
     const res = await fetch(`${API_BASE}/scouting/search`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query: query, top: 15 })
+      body: JSON.stringify({ query: query, top: 15 }),
+      signal: controller.signal
     });
+    clearTimeout(timeoutId);
 
     if (!res.ok) {
       const err = await res.json();
@@ -206,12 +323,19 @@ async function runNaturalLanguageSearch() {
       filters: data.filters_applied
     };
 
+    stopMascotAnimation();
     renderNlResults(data);
   } catch (err) {
-    alert(`Scouting Error: ${err.message}`);
+    stopMascotAnimation();
+    interpBox.style.display = 'block';
+    resultsSection.style.display = 'block';
+    const isTimeout = err.name === 'AbortError';
+    interpText.innerHTML = `<span style="color: var(--accent-rose);">⚠️ ${isTimeout ? 'Request timed out. Please try again.' : err.message}</span>`;
+    sourceBadge.textContent = 'Error';
+    tbody.innerHTML = `<tr><td colspan="9" style="text-align: center; color: var(--accent-rose); padding: 25px;">Search encountered an issue: ${err.message}. Please retry or pick a quick prompt.</td></tr>`;
   } finally {
     btn.disabled = false;
-    btn.innerHTML = '<span>⚡ Analyze & Scout</span>';
+    btn.innerHTML = '<span>⚡ Analyze &amp; Scout</span>';
   }
 }
 
@@ -224,7 +348,9 @@ function renderNlResults(data) {
 
   interpBox.style.display = 'block';
   interpText.textContent = data.interpretation || 'Criteria parsed successfully.';
-  sourceBadge.textContent = data.source === 'gemini' ? 'Gemini 2.0 AI' : 'Rule-Based Parser';
+  sourceBadge.textContent = data.source === 'gemini'
+    ? `Live AI (${data.model || 'Gemini Flash'})`
+    : 'Domain-Specific Football Engine';
 
   tagsContainer.innerHTML = '';
   // Show applied weights
@@ -247,13 +373,13 @@ function renderNlResults(data) {
   tbody.innerHTML = '';
 
   if (data.players.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="9" style="text-align: center; color: var(--text-muted);">No candidates met all filter thresholds. Try relaxing constraints.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" style="text-align: center; color: var(--text-muted); padding: 30px;">No candidates met all filter thresholds. Try relaxing constraints (e.g. increase age or budget limits).</td></tr>';
     return;
   }
 
   data.players.forEach(p => {
     const tr = document.createElement('tr');
-    const photoHtml = p.image_url ? `<img src="${p.image_url}" alt="${p.name}" style="width: 32px; height: 32px; border-radius: 50%; object-fit: cover; border: 1px solid var(--accent); margin-right: 10px; vertical-align: middle;">` : '';
+    const photoHtml = renderPlayerAvatar(p.image_url, p.name);
     tr.innerHTML = `
       <td><strong>#${p.rank}</strong></td>
       <td>
@@ -286,6 +412,25 @@ function renderNlResults(data) {
     `;
     tbody.appendChild(tr);
   });
+
+  // Smooth scroll to results so user immediately sees candidates
+  resultsSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function renderMarkdownToHtml(md) {
+  if (!md) return '';
+  let html = md
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/^### (.*$)/gim, '<h3>$1</h3>')
+    .replace(/^## (.*$)/gim, '<h2>$1</h2>')
+    .replace(/^# (.*$)/gim, '<h1>$1</h1>')
+    .replace(/^> (.*$)/gim, '<blockquote>$1</blockquote>')
+    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`]+)`/g, '<code style="background:rgba(255,255,255,0.08);padding:0.1rem 0.35rem;border-radius:4px;">$1</code>')
+    .replace(/^\s*[-*] (.*$)/gim, '<li>$1</li>')
+    .replace(/(<li>.*<\/li>\n?)+/g, m => `<ul>${m}</ul>`)
+    .replace(/\n{2,}/g, '</p><p>');
+  return `<p>${html}</p>`;
 }
 
 async function generateScoutingReport() {
@@ -296,7 +441,8 @@ async function generateScoutingReport() {
 
   const btn = document.getElementById('btnGenerateReport');
   btn.disabled = true;
-  btn.textContent = '✍️ Compiling Report with AI...';
+  btn.textContent = '✍️ Mascots Compiling AI Dossier...';
+  startMascotAnimation('📝 Draft Fox is writing an evidence-grounded scouting memo...');
 
   try {
     const res = await fetch(`${API_BASE}/scouting/report`, {
@@ -311,12 +457,14 @@ async function generateScoutingReport() {
     if (!res.ok) throw new Error('Report generation failed');
     const data = await res.json();
 
+    stopMascotAnimation();
     const reportCard = document.getElementById('aiReportCard');
     const reportContent = document.getElementById('aiReportContent');
     reportCard.style.display = 'block';
-    reportContent.textContent = data.report || 'No report generated.';
+    reportContent.innerHTML = renderMarkdownToHtml(data.report || 'No report generated.');
     reportCard.scrollIntoView({ behavior: 'smooth' });
   } catch (err) {
+    stopMascotAnimation();
     alert(`Report generation error: ${err.message}`);
   } finally {
     btn.disabled = false;
@@ -445,7 +593,7 @@ function renderFormulaResults(data) {
 
   data.players.forEach(p => {
     const tr = document.createElement('tr');
-    const photoHtml = p.image_url ? `<img src="${p.image_url}" alt="${p.name}" style="width: 32px; height: 32px; border-radius: 50%; object-fit: cover; border: 1px solid var(--accent); margin-right: 10px; vertical-align: middle;">` : '';
+    const photoHtml = renderPlayerAvatar(p.image_url, p.name);
     tr.innerHTML = `
       <td><strong>#${p.rank}</strong></td>
       <td>
@@ -568,8 +716,14 @@ async function loadUndervaluedPlayers() {
 
     data.players.forEach(p => {
       const tr = document.createElement('tr');
+      const photoHtml = renderPlayerAvatar(p.image_url, p.name);
       tr.innerHTML = `
-        <td><strong>${p.name}</strong></td>
+        <td>
+          <div style="display: flex; align-items: center;">
+            ${photoHtml}
+            <strong>${p.name}</strong>
+          </div>
+        </td>
         <td>${formatCurrency(p.actual_value_eur)}</td>
         <td style="color: var(--accent-green); font-weight: 700;">${formatCurrency(p.predicted_value_eur)}</td>
         <td><span class="badge badge-accent">+${formatCurrency(p.value_gap_eur)}</span></td>
@@ -615,7 +769,7 @@ async function searchPlayers(page = 1) {
 
     data.players.forEach(p => {
       const tr = document.createElement('tr');
-      const photoHtml = p.image_url ? `<img src="${p.image_url}" alt="${p.name}" style="width: 28px; height: 28px; border-radius: 50%; object-fit: cover; border: 1px solid var(--accent); margin-right: 8px; vertical-align: middle;">` : '';
+      const photoHtml = renderPlayerAvatar(p.image_url, p.name, 'player-avatar-sm');
       tr.innerHTML = `
         <td><span class="text-muted text-sm">#${p.player_id}</span></td>
         <td>
@@ -672,10 +826,13 @@ async function loadShortlist() {
 
     container.innerHTML = data.map(item => `
       <div class="slider-item" style="display:flex; justify-content:space-between; align-items:center;">
-        <div>
-          <div style="font-weight:700;">${item.player_name}</div>
-          <div class="text-muted text-sm">${item.player_position} • ${item.player_club || 'Free Agent'}</div>
-          ${item.note ? `<div class="text-sm" style="color:var(--accent-cyan); margin-top:0.25rem;">📝 ${item.note}</div>` : ''}
+        <div style="display:flex; align-items:center;">
+          ${renderPlayerAvatar(item.image_url, item.player_name)}
+          <div>
+            <div style="font-weight:700;">${item.player_name}</div>
+            <div class="text-muted text-sm">${item.player_position} • ${item.player_club || 'Free Agent'}</div>
+            ${item.note ? `<div class="text-sm" style="color:var(--accent-cyan); margin-top:0.25rem;">📝 ${item.note}</div>` : ''}
+          </div>
         </div>
         <div style="display:flex; gap:0.5rem;">
           <button class="btn btn-outline btn-sm" onclick="openPlayerModalById(${item.player_id})">View</button>
@@ -779,12 +936,10 @@ async function openPlayerModalById(playerId) {
     selectedModalPlayer = player;
     const photoEl = document.getElementById('modalPlayerPhoto');
     if (photoEl) {
-      if (player.image_url) {
-        photoEl.src = player.image_url;
-        photoEl.style.display = 'block';
-      } else {
-        photoEl.style.display = 'none';
-      }
+      photoEl.src = getInternetAvatarUrl(player.image_url, player.name);
+      photoEl.onerror = function () { this.onerror = null; this.src = getAvatarFallbackUri(player.name); };
+      photoEl.className = 'player-avatar-img player-avatar-lg';
+      photoEl.style.display = 'block';
     }
     document.getElementById('modalPlayerName').textContent = player.name;
     document.getElementById('modalPlayerSubtitle').textContent = 
@@ -897,8 +1052,14 @@ async function runFindSimilarFromModal() {
 
     data.similar_players.forEach(p => {
       const tr = document.createElement('tr');
+      const photoHtml = renderPlayerAvatar(p.image_url, p.name, 'player-avatar-sm');
       tr.innerHTML = `
-        <td><strong>${p.name}</strong></td>
+        <td>
+          <div style="display: flex; align-items: center;">
+            ${photoHtml}
+            <strong>${p.name}</strong>
+          </div>
+        </td>
         <td>${p.current_club_name || 'Free Agent'}</td>
         <td>${p.age || 'N/A'}</td>
         <td>${formatCurrency(p.market_value_eur)}</td>
@@ -974,7 +1135,7 @@ function closeAuthModal() {
 
 function toggleAuthMode() {
   isRegisterMode = !isRegisterMode;
-  document.getElementById('authModalTitle').textContent = isRegisterMode ? 'Register New Analyst Account' : 'Sign In to AI Scout';
+  document.getElementById('authModalTitle').textContent = isRegisterMode ? 'Register New Analyst Account' : 'Sign In to Bananas';
   document.getElementById('btnSubmitAuth').textContent = isRegisterMode ? 'Register & Sign In' : 'Sign In';
   document.getElementById('btnToggleAuthMode').textContent = isRegisterMode ? 'Already have an account? Sign In' : "Don't have an account? Register";
   document.getElementById('authUsernameGroup').style.display = isRegisterMode ? 'block' : 'none';

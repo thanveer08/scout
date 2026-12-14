@@ -38,6 +38,7 @@ def get_shortlist(
             player_name=player.name if player else None,
             player_position=player.position if player else None,
             player_club=player.current_club_name if player else None,
+            image_url=player.image_url if player else None,
             note=item.note,
             created_at=item.created_at,
         ))
@@ -85,6 +86,7 @@ def add_to_shortlist(
         player_name=player.name,
         player_position=player.position,
         player_club=player.current_club_name,
+        image_url=player.image_url,
         note=item.note,
         created_at=item.created_at,
     )
