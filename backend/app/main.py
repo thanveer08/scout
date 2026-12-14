@@ -10,7 +10,7 @@ This is the entry point. It:
 
 import os
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -136,8 +136,11 @@ def favicon():
     return Response(content=svg_icon, media_type="image/svg+xml")
 
 @app.get("/", tags=["Root"])
-def root():
-    """Welcome endpoint with API overview."""
+def root(request: Request):
+    """Redirect browser visitors directly to the Bananas dashboard; return JSON overview for API clients."""
+    accept = request.headers.get("accept", "")
+    if "text/html" in accept:
+        return RedirectResponse(url="/dashboard/")
     return {
         "name": "Bananas",
         "version": settings.app_version,
