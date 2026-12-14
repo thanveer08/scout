@@ -32,8 +32,11 @@ Build an extraordinary, ultra-interactive full-stack web application called **Ba
 ### 3. Player Profile Pictures Everywhere (100% Coverage)
 - EVERY single player across ALL views (Natural Language Scout results, Custom Formula Builder table, Undervalued ML table, Player Database table, Shortlist cards, Similar Players modal, and Player Detail header) MUST display a circular profile picture (`36x36px` in tables, `64x64px` in modals, `border: 2px solid #facc15`) directly in front of the player's name using `player.image_url`, with a clean SVG initials fallback if an image fails to load.
 
-### 4. Backend & Full-Stack API Integration (Single-Export Ready)
-Create clean Next.js App Router backend API routes (`/app/api/bananas/[...path]/route.ts`) that proxy seamlessly to an upstream FastAPI server defined by `process.env.NEXT_PUBLIC_API_BASE` (default `http://localhost:8000` or our Render deployment URL), PLUS include a cleanly structured full-stack integration file (`lib/bananasApi.ts`) and sample mock fallback so the app works immediately:
+### 4. Live Render Backend & Full-Stack API Integration (`https://bananas-football-scout.onrender.com`)
+Connect directly to my **already deployed & live FastAPI backend at `https://bananas-football-scout.onrender.com`** (default `NEXT_PUBLIC_API_BASE` to `https://bananas-football-scout.onrender.com`):
+- Create clean Next.js App Router backend proxy route handlers (`/app/api/bananas/[...path]/route.ts`) forwarding GET/POST/PUT/DELETE requests (and `Authorization` JWT headers) directly to `${process.env.NEXT_PUBLIC_API_BASE || "https://bananas-football-scout.onrender.com"}`, eliminating CORS/mixed-content issues cleanly.
+- Handle Render free-tier cold starts gracefully (show a friendly mascot "Waking up stadium servers..." banner if `/health` takes >3s and auto-retry).
+- Integrate all live endpoints from `https://bananas-football-scout.onrender.com`:
 - `GET /health` — Backend online status & total player count (`3,000 Players`).
 - `GET /scouting/ai-status` & `POST /scouting/ai-config` — Live Google Gemini AI status badge + API key configuration modal.
 - `POST /scouting/search` — Body `{ query: string, top: number }`. Displays AI Query Translation chips (applied filters + metric weights), total eligible screened, and ranked candidates with per-stat score breakdown bars.
@@ -51,5 +54,5 @@ Create clean Next.js App Router backend API routes (`/app/api/bananas/[...path]/
 5. **⭐ Shortlist & Profiles** (Saved player shortlist cards with photos + one-click executable saved custom weighting profiles).
 
 ### 6. Output Format Request
-Structure all frontend components, animations, API proxy/route handlers, and styles cleanly into modular, exportable Next.js + TypeScript files (or a single consolidated downloadable bundle) with clear `package.json`, `.env.example`, and an integration README so I can upload it directly to integrate with my Python FastAPI backend on Render.
+Structure all frontend components, SVG cartoon animations, Next.js API proxy routes (`/app/api/bananas/[...path]/route.ts`), and typed client helpers (`lib/bananasApi.ts`) pointing to `https://bananas-football-scout.onrender.com` cleanly into exportable files (`package.json`, `.env.example`, and an integration README) so I can either deploy directly on Vercel OR upload the exported file/zip back into my project repository for integration.
 ```
